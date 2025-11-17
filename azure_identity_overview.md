@@ -100,7 +100,21 @@ Multiple App Services, Functions, and Container Apps sharing the same identity f
 
 ---
 
-## 6. Certificate Lifecycle and Renewal Flow
+## 6. Use Case Scenarios: Choosing UAMI vs SAMI
+
+### UAMI over SAMI
+- Use when multiple resources (App Services, Functions, VMs, Containers) need the same identity to access shared secrets or APIs.
+- Prefer for multi-region deployments that must start new instances with identical permissions without reconfiguring identities.
+- Choose when you need to pre-provision the identity separately (e.g., during IAM reviews or policy enforcement) and attach it to workloads later.
+- Ideal when you want to separate resource lifecycle from identity lifecycle, enabling identity reuse even if individual services are deleted.
+
+### SAMI over UAMI
+- Use when a single resource requires access and you want the simplest setup with Azure handling the identity from creation to cleanup.
+- Prefer when you do not want to manage another Azure resource (the identity) and you can accept the identity being deleted when the host resource is deleted.
+- Choose for short-lived or disposable workloads where creating a dedicated identity per resource matches the workload lifecycle and reduces scope for cross-service permissions.
+- Ideal when you want to avoid assigning multiple resources the same permissions unintentionally; each resource gets isolated credentials.
+
+## 7. Certificate Lifecycle and Renewal Flow
 Service Principals (including Managed Identities) rely on **certificate-based credentials**.
 
 For SPs:
@@ -160,7 +174,7 @@ You: Restart/redeploy application
 
 ---
 
-## 7. Summary Table
+## 8. Summary Table
 
 | Feature | Service Principal | SAMI | UAMI |
 |--------|-------------------|------|------|
@@ -173,7 +187,7 @@ You: Restart/redeploy application
 
 ---
 
-## 8. Final Notes
+## 9. Final Notes
 - Service Principal is the **foundation** identity.
 - Managed Identities are **Service Principals with automated credential lifecycle**.
 - UAMI is ideal for multi-service, multi-region, and zero-downtime deployments.
@@ -181,17 +195,17 @@ You: Restart/redeploy application
 
 ---
 
-## 9. Central Managed Identity Certificate Renewal Service
+## 10. Central Managed Identity Certificate Renewal Service
 Azure uses an internal, centralized Managed Identity control plane to automatically handle certificate lifecycle for all Managed Identities (SAMI and UAMI).
 
-### 9.1 How It Works
+### 10.1 How It Works
 A distributed Azure-internal service manages:
 - Certificate generation
 - Certificate rotation
 - Public key updates in Entra ID
 - Secure distribution of new credentials to MSI/IMDS endpoints on compute resources
 
-### 9.2 High-Level Flow
+### 10.2 High-Level Flow
 ```
 [Azure Managed Identity Control Plane]
         |
@@ -208,7 +222,7 @@ A distributed Azure-internal service manages:
 [MSI Endpoint continues issuing tokens seamlessly]
 ```
 
-### 9.3 Why This Exists
+### 10.3 Why This Exists
 The centralized MI control plane ensures:
 - Zero-downtime certificate rotation
 - Secure handling of private keys
@@ -218,7 +232,29 @@ The centralized MI control plane ensures:
 
 This automated system is **exclusive to Managed Identities**. Service Principals using secrets or certificates still require **manual credential rotation**.
 
+## 11. Discover the managed identities authentication flow
+
+### 11.1 How a system-assigned managed identity works with an Azure virtual machine
+1. Azure Resource Manager receives a request to enable the system-assigned managed identity on a virtual machine.
+2. Azure Resource Manager creates a service principal in Microsoft Entra ID for the identity of the virtual machine. The service principal is created in the Microsoft Entra tenant that's trusted by the subscription.
+3. Azure Resource Manager configures the identity on the virtual machine by updating the Azure Instance Metadata Service identity endpoint with the service principal client ID and certificate.
+4. After the virtual machine has an identity, use the service principal information to grant the virtual machine access to Azure resources. To call Azure Resource Manager, use role-based access control in Microsoft Entra ID to assign the appropriate role to the virtual machine service principal. To call Key Vault, grant your code access to the specific secret or key in Key Vault.
+5. Your code that's running on the virtual machine can request a token from the Azure Instance Metadata service endpoint, accessible only from within the virtual machine: http://169.254.169.254/metadata/identity/oauth2/token
+6. A call is made to Microsoft Entra ID to request an access token (as specified in step 5) by using the client ID and certificate configured in step 3. Microsoft Entra ID returns a JSON Web Token (JWT) access token.
+7. Your code sends the access token on a call to a service that supports Microsoft Entra authentication.
+
+### 11.2 How a user-assigned managed identity works with an Azure virtual machine
+1. Azure Resource Manager receives a request to create a user-assigned managed identity.
+2. Azure Resource Manager creates a service principal in Microsoft Entra ID for the user-assigned managed identity. The service principal is created in the Microsoft Entra tenant that's trusted by the subscription.
+3. Azure Resource Manager receives a request to configure the user-assigned managed identity on a virtual machine and updates the Azure Instance Metadata Service identity endpoint with the user-assigned managed identity service principal client ID and certificate.
+4. After the user-assigned managed identity is created, use the service principal information to grant the identity access to Azure resources. To call Azure Resource Manager, use role-based access control in Microsoft Entra ID to assign the appropriate role to the service principal of the user-assigned identity. To call Key Vault, grant your code access to the specific secret or key in Key Vault.
+   
+        Note: You can also do this step before step 3.
+5. Your code that's running on the virtual machine can request a token from the Azure Instance Metadata Service identity endpoint, accessible only from within the virtual machine: http://169.254.169.254/metadata/identity/oauth2/token
+6. A call is made to Microsoft Entra ID to request an access token (as specified in step 5) by using the client ID and certificate configured in step 3. Microsoft Entra ID returns a JSON Web Token (JWT) access token.
+7. Your code sends the access token on a call to a service that supports Microsoft Entra authentication.
+
 ---
 
-End of Document_
+End of Document
 
